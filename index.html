@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Image to Speech Converter with Highlight</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+  <style>
+    @keyframes pulse {
+      0%, 100% { opacity: 0.6; }
+      50% { opacity: 1; }
+    }
+    .loading {
+      animation: pulse 1.5s infinite;
+    }
+    #outputText span {
+      transition: all 0.3s;
+      display: inline-block;
+    }
+    .highlight {
+      transform: scale(1.05);
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 md:p-8">
+  <div class="max-w-4xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden">
+    <!-- Header -->
+    <div class="bg-indigo-600 text-white p-6 text-center">
+      <h1 class="text-3xl font-bold flex items-center justify-center gap-3">
+        <i class="fas fa-image"></i> Image to Speech Converter
+      </h1>
+      <p class="mt-2 opacity-90">Upload an image with text and hear it spoken aloud with word highlighting</p>
+    </div>
+
+    <!-- Main Content -->
+    <div class="p-6">
+      <!-- Upload Area -->
+      <div id="uploadArea" class="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center cursor-pointer transition-all hover:border-indigo-500 hover:bg-indigo-50 bg-indigo-25 mb-6">
+        <div class="text-indigo-500 text-5xl mb-4">
+          <i class="fas fa-cloud-upload-alt"></i>
+        </div>
+        <p class="text-lg font-medium mb-4">Drag & drop your image here or click to browse</p>
+        <button id="uploadBtn" class="bg-indigo-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-indigo-700 transition-all">
+          Select Image
+        </button>
+        <input type="file" id="imageInput" accept="image/*" class="hidden">
+      </div>
+
+      <!-- Image Preview -->
+      <div id="previewContainer" class="mb-6 hidden text-center">
+        <img id="imagePreview" alt="Image Preview" class="max-w-full max-h-80 rounded-lg shadow-md mx-auto">
+      </div>
+
+      <!-- Progress Bar -->
+      <div id="progressContainer" class="mb-6 hidden">
+        <div class="flex justify-between text-sm text-gray-600 mb-1">
+          <span id="progressStatus">Initializing...</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-2.5">
+          <div id="progressBar" class="bg-indigo-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Status Message -->
+      <div id="statusMessage" class="hidden p-3 rounded-lg mb-6 text-sm"></div>
+
+      <!-- Output Section -->
+      <div class="bg-gray-50 rounded-xl p-5 border border-gray-200">
+        <div class="flex justify-between items-center mb-4">
+          <h3 class="text-lg font-semibold">Extracted Text</h3>
+          <span id="wordCount" class="bg-gray-200 px-3 py-1 rounded-full text-sm">0 words</span>
+        </div>
+        
+        <div id="outputText" class="bg-white p-4 rounded-lg border border-gray-200 min-h-40 max-h-96 overflow-y-auto">
+          Your extracted text will appear here...
+        </div>
+
+        <!-- Voice Controls -->
+        <div class="mt-6 flex flex-wrap gap-4 items-center">
+          <select id="voiceSelect" disabled class="flex-1 min-w-[200px] bg-white border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+            <option value="">Select Voice</option>
+          </select>
+          
+          <div class="flex items-center gap-2">
+            <span class="text-gray-700">Speed:</span>
+            <input type="range" id="rateSlider" min="0.5" max="2" step="0.1" value="1" class="w-24">
+            <span id="rateValue" class="w-10 text-center">1.0x</span>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="mt-6 flex flex-wrap gap-3">
+          <button onclick="speakText()" id="speakBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg flex items-center gap-2">
+            <i class="fas fa-play"></i> Speak
+          </button>
+          <button onclick="pauseSpeech()" id="pauseBtn" disabled class="bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 rounded-lg flex items-center gap-2">
+            <i class="fas fa-pause"></i> Pause
+          </button>
+          <button onclick="resumeSpeech()" id="resumeBtn" disabled class="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg flex items-center gap-2">
+            <i class="fas fa-play"></i> Resume
+          </button>
+          <button onclick="stopSpeech()" id="stopBtn" disabled class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2">
+            <i class="fas fa-stop"></i> Stop
+          </button>
+          <button onclick="copyToClipboard()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded-lg flex items-center gap-2">
+            <i class="fas fa-copy"></i> Copy
+          </button>
+          <button onclick="downloadText()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded-lg flex items-center gap-2">
+            <i class="fas fa-download"></i> Download
+          </button>
+          <button onclick="resetAll()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded-lg flex items-center gap-2">
+            <i class="fas fa-redo"></i> Reset
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Global variables
+    let extractedText = '';
+    let currentUtterance = null;
+    let voices = [];
+    let isPaused = false;
+    
+    // DOM elements
+    const elements = {
+      uploadArea: document.getElementById('uploadArea'),
+      uploadBtn: document.getElementById('uploadBtn'),
+      imageInput: document.getElementById('imageInput'),
+      previewContainer: document.getElementById('previewContainer'),
+      imagePreview: document.getElementById('imagePreview'),
+      progressContainer: document.getElementById('progressContainer'),
+      progressStatus: document.getElementById('progressStatus'),
+      progressPercent: document.getElementById('progressPercent'),
+      progressBar: document.getElementById('progressBar'),
+      outputText: document.getElementById('outputText'),
+      wordCount: document.getElementById('wordCount'),
+      voiceSelect: document.getElementById('voiceSelect'),
+      rateSlider: document.getElementById('rateSlider'),
+      rateValue: document.getElementById('rateValue'),
+      statusMessage: document.getElementById('statusMessage'),
+      speakBtn: document.getElementById('speakBtn'),
+      pauseBtn: document.getElementById('pauseBtn'),
+      resumeBtn: document.getElementById('resumeBtn'),
+      stopBtn: document.getElementById('stopBtn')
+    };
+
+    // Initialize the application
+    function initApp() {
+      loadVoices();
+      setupEventListeners();
+      resetAll();
+    }
+
+    // Set up event listeners
+    function setupEventListeners() {
+      elements.uploadArea.addEventListener('click', () => elements.imageInput.click());
+      elements.uploadArea.addEventListener('dragover', handleDragOver);
+      elements.uploadArea.addEventListener('dragleave', handleDragLeave);
+      elements.uploadArea.addEventListener('drop', handleDrop);
+      elements.imageInput.addEventListener('change', handleImageUpload);
+      elements.rateSlider.addEventListener('input', updateRateValue);
+      speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    // Load available voices
+    function loadVoices() {
+      voices = speechSynthesis.getVoices();
+      elements.voiceSelect.innerHTML = '<option value="">Select Voice</option>';
+      
+      voices.forEach(voice => {
+        const option = document.createElement('option');
+        option.value = voice.name;
+        option.textContent = `${voice.name} (${voice.lang})${voice.default ? ' — DEFAULT' : ''}`;
+        elements.voiceSelect.appendChild(option);
+      });
+      
+      elements.voiceSelect.disabled = voices.length === 0;
+    }
+    
+    // Handle drag over
+    function handleDragOver(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      elements.uploadArea.classList.add('border-indigo-500', 'bg-indigo-50');
+      elements.uploadArea.classList.remove('border-gray-300');
+    }
+    
+    // Handle drag leave
+    function handleDragLeave(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      elements.uploadArea.classList.remove('border-indigo-500', 'bg-indigo-50');
+      elements.uploadArea.classList.add('border-gray-300');
+    }
+    
+    // Handle drop
+    function handleDrop(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      handleDragLeave(e);
+      
+      const files = e.dataTransfer.files;
+      if (files.length > 0 && files[0].type.startsWith('image/')) {
+        elements.imageInput.files = files;
+        handleImageUpload();
+      }
+    }
+    
+    // Handle image upload
+    function handleImageUpload() {
+      const file = elements.imageInput.files[0];
+      if (!file) return;
+      
+      resetAll(false); // partial reset
+      
+      // Show preview
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        elements.imagePreview.src = e.target.result;
+        elements.previewContainer.classList.remove('hidden');
+        
+        // Process the image
+        processImage(elements.imagePreview);
+      };
+      reader.readAsDataURL(file);
+    }
+    
+    // Process the image with Tesseract
+    async function processImage(img) {
+      showStatus('Processing image...', 'loading');
+      elements.progressContainer.classList.remove('hidden');
+      
+      try {
+        const { data: { text } } = await Tesseract.recognize(img, 'eng', {
+          logger: m => updateProgress(m)
+        });
+        
+        extractedText = text.trim().replace(/\s+/g, ' ');
+        displayTextWithWords(extractedText);
+        updateWordCount();
+        showStatus('Text extracted successfully!', 'success');
+      } catch (err) {
+        console.error('OCR Error:', err);
+        showStatus('Error processing image. Please try another image.', 'error');
+        elements.outputText.innerHTML = '<span class="text-gray-500">Failed to extract text from the image.</span>';
+      } finally {
+        elements.progressContainer.classList.add('hidden');
+      }
+    }
+    
+    // Update progress
+    function updateProgress(m) {
+      if (m.status === 'recognizing text' && m.progress) {
+        const percent = Math.floor(m.progress * 100);
+        elements.progressStatus.textContent = 'Extracting text...';
+        elements.progressPercent.textContent = `${percent}%`;
+        elements.progressBar.style.width = `${percent}%`;
+      } else if (m.status === 'initialized') {
+        elements.progressStatus.textContent = 'Initializing OCR engine...';
+      } else if (m.status === 'loading language traineddata') {
+        elements.progressStatus.textContent = 'Loading language data...';
+      } else if (m.status === 'done') {
+        elements.progressBar.style.width = '100%';
+        elements.progressStatus.textContent = 'Processing complete!';
+        elements.progressPercent.textContent = '100%';
+      }
+    }
+    
+    // Display text with words
+    function displayTextWithWords(text) {
+      if (!text.trim()) {
+        elements.outputText.innerHTML = '<span class="text-gray-500">No text could be extracted from the image.</span>';
+        return;
+      }
+      
+      const words = text.split(/\s+/);
+      elements.outputText.innerHTML = words.map((word, i) =>
+        `<span id="word-${i}" class="px-1 rounded">${word}</span>`
+      ).join(' ');
+    }
+    
+    // Update word count
+    function updateWordCount() {
+      const count = extractedText.trim() === '' ? 0 : extractedText.split(/\s+/).length;
+      elements.wordCount.textContent = `${count} word${count !== 1 ? 's' : ''}`;
+    }
+    
+    // Speak the text
+    function speakText() {
+      if (!extractedText) {
+        showStatus('Please upload an image with readable text first.', 'error');
+        return;
+      }
+      
+      // Stop any ongoing speech
+      if (speechSynthesis.speaking) {
+        speechSynthesis.cancel();
+      }
+      
+      const utterance = new SpeechSynthesisUtterance(extractedText);
+      currentUtterance = utterance;
+      
+      // Set voice if selected
+      const selectedVoice = elements.voiceSelect.value;
+      if (selectedVoice) {
+        utterance.voice = voices.find(voice => voice.name === selectedVoice);
+      }
+      
+      utterance.lang = 'en-US';
+      utterance.rate = parseFloat(elements.rateSlider.value);
+      
+      utterance.onboundary = function(event) {
+        if (event.name === "word") {
+          const charIndex = event.charIndex;
+          const wordIndex = getWordIndexFromChar(extractedText, charIndex);
+          highlightWord(wordIndex);
+        }
+      };
+      
+      utterance.onstart = function() {
+        toggleSpeechButtons(true);
+        showStatus('Speaking...', 'success');
+      };
+      
+      utterance.onend = function() {
+        clearHighlights();
+        toggleSpeechButtons(false);
+        showStatus('Speech completed.', 'success');
+      };
+      
+      utterance.onpause = function() {
+        isPaused = true;
+        togglePauseResumeButtons(true);
+        showStatus('Speech paused.', 'success');
+      };
+      
+      utterance.onresume = function() {
+        isPaused = false;
+        togglePauseResumeButtons(false);
+        showStatus('Speech resumed.', 'success');
+      };
+      
+      speechSynthesis.speak(utterance);
+    }
+    
+    // Toggle speech buttons state
+    function toggleSpeechButtons(isSpeaking) {
+      elements.speakBtn.disabled = isSpeaking;
+      elements.pauseBtn.disabled = !isSpeaking;
+      elements.stopBtn.disabled = !isSpeaking;
+      elements.resumeBtn.disabled = true;
+    }
+    
+    // Toggle pause/resume buttons
+    function togglePauseResumeButtons(isPaused) {
+      elements.pauseBtn.disabled = isPaused;
+      elements.resumeBtn.disabled = !isPaused;
+    }
+    
+    // Pause speech
+    function pauseSpeech() {
+      if (speechSynthesis.speaking && !isPaused) {
+        speechSynthesis.pause();
+      }
+    }
+    
+    // Resume speech
+    function resumeSpeech() {
+      if (isPaused) {
+        speechSynthesis.resume();
+      }
+    }
+    
+    // Stop speech
+    function stopSpeech() {
+      speechSynthesis.cancel();
+      clearHighlights();
+      toggleSpeechButtons(false);
+      showStatus('Speech stopped.', 'success');
+    }
+    
+    // Get word index from character index
+    function getWordIndexFromChar(text, charIndex) {
+      const upto = text.slice(0, charIndex);
+      return upto.split(/\s+/).length - 1;
+    }
+    
+    // Highlight word
+    function highlightWord(index) {
+      clearHighlights();
+      const el = document.getElementById(`word-${index}`);
+      if (el) {
+        el.classList.add("highlight", "bg-yellow-200");
+        // Scroll to the word if it's not visible
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+    
+    // Clear highlights
+    function clearHighlights() {
+      document.querySelectorAll("#outputText span").forEach(span => {
+        span.classList.remove("highlight", "bg-yellow-200");
+      });
+    }
+    
+    // Copy text to clipboard
+    async function copyToClipboard() {
+      if (!extractedText) {
+        showStatus('No text to copy.', 'error');
+        return;
+      }
+      
+      try {
+        await navigator.clipboard.writeText(extractedText);
+        showStatus('Text copied to clipboard!', 'success');
+      } catch (err) {
+        console.error('Copy failed:', err);
+        showStatus('Failed to copy text.', 'error');
+      }
+    }
+    
+    // Download text as file
+    function downloadText() {
+      if (!extractedText) {
+        showStatus('No text to download.', 'error');
+        return;
+      }
+      
+      const blob = new Blob([extractedText], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'extracted_text.txt';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      showStatus('Text downloaded!', 'success');
+    }
+    
+    // Update rate value display
+    function updateRateValue() {
+      elements.rateValue.textContent = `${elements.rateSlider.value}x`;
+    }
+    
+    // Show status message
+    function showStatus(message, type) {
+      elements.statusMessage.textContent = message;
+      elements.statusMessage.className = 'hidden p-3 rounded-lg mb-6 text-sm';
+      
+      const typeClasses = {
+        success: 'bg-green-100 text-green-800',
+        error: 'bg-red-100 text-red-800',
+        loading: 'bg-blue-100 text-blue-800 loading'
+      };
+      
+      elements.statusMessage.classList.add(...typeClasses[type].split(' '));
+      elements.statusMessage.classList.remove('hidden');
+      
+      // Hide after 5 seconds if not 'loading'
+      if (type !== 'loading') {
+        setTimeout(() => {
+          elements.statusMessage.classList.add('hidden');
+        }, 5000);
+      }
+    }
+    
+    // Reset all
+    function resetAll(resetFile = true) {
+      if (resetFile) {
+        elements.imageInput.value = '';
+        elements.previewContainer.classList.add('hidden');
+      }
+      
+      elements.outputText.innerHTML = 'Your extracted text will appear here...';
+      elements.progressBar.style.width = '0%';
+      elements.progressContainer.classList.add('hidden');
+      extractedText = '';
+      elements.wordCount.textContent = '0 words';
+      
+      if (speechSynthesis.speaking) {
+        speechSynthesis.cancel();
+      }
+      
+      clearHighlights();
+      showStatus('Ready to upload an image.', 'success');
+      toggleSpeechButtons(false);
+    }
+
+    // Initialize the app when DOM is loaded
+    document.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
